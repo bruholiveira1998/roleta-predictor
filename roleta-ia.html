@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<title>Dashboard Profissional - Roleta IA</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+body{
+    margin:0;
+    background:linear-gradient(145deg,#0f0f14,#1c1c28);
+    font-family:Segoe UI, sans-serif;
+    color:white;
+}
+
+header{
+    text-align:center;
+    padding:20px;
+    font-size:28px;
+    font-weight:bold;
+    color:#ff2da3;
+}
+
+.dashboard{
+    display:grid;
+    grid-template-columns: repeat(auto-fit,minmax(350px,1fr));
+    gap:20px;
+    padding:20px;
+}
+
+.card{
+    background:#1a1a22;
+    padding:20px;
+    border-radius:15px;
+    box-shadow:0 0 25px rgba(255,45,163,0.15);
+}
+
+.input-area{
+    text-align:center;
+    margin-bottom:20px;
+}
+
+input{
+    width:220px;
+    height:60px;
+    font-size:28px;
+    text-align:center;
+    border-radius:12px;
+    border:none;
+    outline:none;
+    background:#2a2a38;
+    color:white;
+    box-shadow: inset 0 0 10px rgba(0,0,0,0.6);
+}
+
+button{
+    margin-left:10px;
+    padding:12px 20px;
+    border:none;
+    border-radius:10px;
+    background:#ff2da3;
+    color:white;
+    font-weight:bold;
+    cursor:pointer;
+}
+
+.history{
+    display:grid;
+    grid-template-columns: repeat(7, 1fr);
+    grid-template-rows: repeat(7, 1fr);
+    gap:6px;
+    overflow:hidden;
+}
+
+.number{
+    width:40px;
+    height:40px;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    border-radius:6px;
+    font-weight:bold;
+    font-size:16px;
+    transition:all 0.3s ease;
+}
+
+.sequence{
+    margin-top:10px;
+    font-size:18px;
+    text-align:center;
+    color:#00ffff;
+}
+
+.zone-numbers{
+    font-size:16px;
+    display:grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap:12px;
+    margin-bottom:10px;
+}
+
+.zone-box{
+    background:#2a2a38;
+    padding:10px;
+    border-radius:12px;
+    box-shadow:0 0 15px rgba(255,45,163,0.2);
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+}
+
+.zone-box b{
+    display:block;
+    font-size:18px;
+    margin-bottom:6px;
+    color:#ff2da3;
+}
+
+.zone-box span{
+    display:inline-block;
+    margin:2px;
+    padding:4px 8px;
+    border-radius:6px;
+    background:#111;
+    font-weight:bold;
+    font-size:14px;
+}
+
+.alert{
+    animation:flash 1s infinite alternate;
+}
+
+@keyframes flash{
+    from{box-shadow:0 0 10px #00ff99;}
+    to{box-shadow:0 0 20px #ff2da3;}
+}
+</style>
+</head>
+<body>
+
+<header>🎰 Dashboard Profissional - Roleta IA</header>
+
+<div class="input-area">
+    <input type="number" id="numberInput" min="0" max="36" placeholder="Digite 0-36">
+    <button onclick="removeLast()">Excluir</button>
+    <button onclick="clearAll()">Limpar</button>
+</div>
+
+<div class="dashboard">
+
+<!-- Card 1: Números por Zona -->
+<div class="card">
+    <h3>📍 Números por Zona (Race)</h3>
+    <div class="zone-numbers" id="zoneNumbersContainer"></div>
+</div>
+
+<!-- Card 2: Previsão -->
+<div class="card" style="text-align:center;">
+    <h3>🎯 Próxima Zona Provável</h3>
+    <div id="prediction" style="font-size:36px; font-weight:bold; margin:15px 0;"></div>
+    <div id="zoneProbability" style="font-size:24px; font-weight:bold; color:#00ff99;"></div>
+</div>
+
+<!-- Card 3: Histórico de Zonas -->
+<div class="card">
+    <h3>📜 Histórico de Zonas</h3>
+    <div class="history" id="history"></div>
+</div>
+
+<!-- Card 4: Histórico de Terminais -->
+<div class="card">
+    <h3>📜 Histórico de Terminais</h3>
+    <div class="history" id="terminalHistory"></div>
+    <div id="nextTerminalPrediction" style="margin-top:10px; font-size:20px; text-align:center;"></div>
+    <div id="terminalProbability" style="font-size:18px; text-align:center; color:#00ff99;"></div>
+</div>
+
+<!-- Card 5: Zona mais quente -->
+<div class="card">
+    <h3>🔥 Zona Mais Forte</h3>
+    <div id="hotZone" style="font-size:28px; font-weight:bold;" class="alert"></div>
+    <div class="sequence" id="zoneSequence"></div>
+</div>
+
+</div>
+
+<script>
+const WHEEL = [0,32,15,19,4,21,2,25,17,34,6,27,13,36,11,30,8,23,10,5,24,16,33,1,20,14,31,9,22,18,29,7,28,12,35,3,26];
+let ZONES = {
+    "Zona 1": WHEEL.slice(1,19), // Zona 1: pink - primeiros 18 da race (excluindo 0)
+    "Zona 2": WHEEL.slice(19,37), // Zona 2: verde - próximos 18
+    "Zona Zero": [0] // 0: preto neutro
+};
+
+let today = new Date().toISOString().split("T")[0];
+let data = JSON.parse(localStorage.getItem("roletaData")) || {};
+if(!data[today]) data[today]={spins:[]};
+let spins = data[today].spins;
+let lastPrediction=[];
+
+function renderZones(){
+    const container = document.getElementById("zoneNumbersContainer");
+    container.innerHTML="";
+    for(let z in ZONES){
+        const box=document.createElement("div");
+        box.classList.add("zone-box");
+        const title=document.createElement("b"); title.innerText=z; box.appendChild(title);
+        const numbersContainer=document.createElement("div");
+        numbersContainer.style.display="flex";
+        numbersContainer.style.flexWrap="wrap";
+        numbersContainer.style.justifyContent="center";
+        numbersContainer.style.gap="4px";
+        ZONES[z].forEach(n=>{
+            const span=document.createElement("span");
+            span.innerText=n;
+            numbersContainer.appendChild(span);
+        });
+        box.appendChild(numbersContainer);
+        container.appendChild(box);
+    }
+}
+
+function getTerminal(num){
+    let lastDigit=num%10;
+    if([1,4,7].includes(lastDigit)) return 1;
+    if([2,5,8].includes(lastDigit)) return 2;
+    if([3,6,9].includes(lastDigit)) return 3;
+    return 0;
+}
+
+function analyzePattern(){
+    if(spins.length < 2) return null;
+    
+    let score = {"Zona 1":0, "Zona 2":0, "Zona Zero":0};
+    let zoneList = Object.keys(ZONES);
+    
+    // 1. Análise de Transições (Markov simples): Qual zona segue qual
+    let transitions = {};
+    zoneList.forEach(z => transitions[z] = {"Zona 1":0, "Zona 2":0, "Zona Zero":0});
+    for(let i = 1; i < spins.length; i++){
+        let prev = spins[i-1].numZone;
+        let curr = spins[i].numZone;
+        transitions[prev][curr]++;
+    }
+    let lastZone = spins[spins.length-1].numZone;
+    for(let next in transitions[lastZone]){
+        score[next] += transitions[lastZone][next] * 2; // Peso maior para transições
+    }
+    
+    // 2. Análise de Sequências de Cores (padrões similares de zonas)
+    let contextLengths = [2, 3, 4]; // Testar múltiplos comprimentos
+    contextLengths.forEach(len => {
+        if(spins.length >= len + 1){
+            let recent = spins.slice(-len).map(s => s.numZone);
+            for(let i = 0; i <= spins.length - len - 1; i++){
+                let match = true;
+                for(let j = 0; j < len; j++){
+                    if(spins[i+j].numZone !== recent[j]){ match = false; break; }
+                }
+                if(match){
+                    let next = spins[i+len].numZone;
+                    let recencyWeight = 1 / (spins.length - i); // Peso maior para padrões mais recentes
+                    score[next] += recencyWeight * 3; // Peso para sequências
+                }
+            }
+        }
+    });
+    
+    // 3. Frequência Geral com Peso de Recência
+    let freq = {"Zona 1":0, "Zona 2":0, "Zona Zero":0};
+    spins.forEach((s, idx) => {
+        let recency = (idx + 1) / spins.length; // Mais recente tem peso maior
+        freq[s.numZone] += recency;
+    });
+    for(let z in freq){
+        score[z] += freq[z] * 1; // Peso menor para frequência
+    }
+    
+    // 4. Evitar repetições imediatas (se a última foi Z1, penalizar Z1)
+    if(lastZone){
+        score[lastZone] -= 1; // Penalizar repetição imediata
+    }
+    
+    // 5. Influência de Terminais: Se o terminal atual sugere alternância, ajustar score
+    if(spins.length > 0){
+        let lastTerminal = getTerminal(spins[spins.length-1].num);
+        if(lastTerminal === 1 || lastTerminal === 3){ // Terminais que tendem a alternar
+            score["Zona 2"] += 0.5; // Boost para Zona 2 se última foi Zona 1
+            score["Zona 1"] -= 0.5;
+        } else if(lastTerminal === 2){
+            score["Zona 1"] += 0.5; // Boost para Zona 1 se última foi Zona 2
+            score["Zona 2"] -= 0.5;
+        }
+    }
+    
+    // Normalizar scores e ordenar
+    let totalScore = Object.values(score).reduce((a,b) => a+b, 0);
+    let sorted = Object.entries(score).sort((a,b) => b[1] - a[1]);
+    lastPrediction = [sorted[0][0]]; // Apenas top 1
+    let confidence = totalScore > 0 ? ((sorted[0][1] / totalScore) * 100).toFixed(1) : 0;
+    return {top: lastPrediction, hot: sorted[0][0], confidence: confidence};
+}
+
+function analyzeTerminalPatterns(){
+    if(spins.length < 2) return null;
+    
+    let terminalGroups = {1:0, 2:0, 3:0, 0:0}; // Grupos: 1=1,4,7; 2=2,5,8; 3=3,6,9; 0=0
+    let transitions = {1:{1:0,2:0,3:0,0:0}, 2:{1:0,2:0,3:0,0:0}, 3:{1:0,2:0,3:0,0:0}, 0:{1:0,2:0,3:0,0:0}};
+    
+    // Contar frequências e transições
+    spins.forEach(s => {
+        let t = getTerminal(s.num);
+        terminalGroups[t]++;
+    });
+    
+    for(let i = 1; i < spins.length; i++){
+        let prev = getTerminal(spins[i-1].num);
+        let curr = getTerminal(spins[i].num);
+        transitions[prev][curr]++;
+    }
+    
+    let lastTerminal = getTerminal(spins[spins.length-1].num);
+    let predictedGroup = Object.entries(transitions[lastTerminal]).sort((a,b)=>b[1]-a[1])[0][0];
+    let totalTransitions = Object.values(transitions[lastTerminal]).reduce((a,b)=>a+b, 0);
+    let probability = totalTransitions > 0 ? ((transitions[lastTerminal][predictedGroup] / totalTransitions) * 100).toFixed(1) : 0;
+    
+    let groupName = "";
+    if(predictedGroup == 1) groupName = "1, 4, 7";
+    else if(predictedGroup == 2) groupName = "2, 5, 8";
+    else if(predictedGroup == 3) groupName = "3, 6, 9";
+    else groupName = "0";
+    
+    return {group: groupName, probability: probability};
+}
+
+function addNumber(num){
+    let zone = Object.keys(ZONES).find(z => ZONES[z].includes(num));
+    if(!zone) return;
+    let result = analyzePattern();
+    let hit = null;
+    if(result && result.top.length > 0) hit = result.top.includes(zone);
+    spins.push({num, numZone: zone, hit: hit, timestamp: new Date().getTime()});
+    save(); update();
+}
+
+function removeLast(){ spins.pop(); save(); update(); }
+function clearAll(){ spins = []; lastPrediction = []; save(); update(); }
+
+document.getElementById("numberInput").addEventListener("keydown", function(e){
+    if(e.key === "Enter"){
+        let num = parseInt(this.value);
+        if(!isNaN(num) && num >= 0 && num <= 36){ addNumber(num); this.value = ""; }
+    }
+});
+
+function save(){ localStorage.setItem("roletaData", JSON.stringify(data)); }
+
+function update(){
+    renderZones();
+    let result = analyzePattern();
+    if(result){
+        document.getElementById("prediction").innerHTML = "👉 " + result.top[0];
+        document.getElementById("zoneProbability").innerHTML = "Probabilidade: " + result.confidence + "%";
+        document.getElementById("hotZone").innerHTML = result.hot;
+        document.getElementById("zoneSequence").innerHTML = "Últimas Zonas: " + spins.slice(-10).map(s => s.numZone).join(" → ");
+    }
+
+    // Histórico de zonas (últimos 49 spins em 7x7 grid)
+    const hist = document.getElementById("history"); hist.innerHTML = "";
+    spins.slice(-49).reverse().forEach(s => {
+        const div = document.createElement("div");
+        div.classList.add("number");
+        if(s.numZone === "Zona 1"){ div.style.backgroundColor = "#ff2da3"; div.style.color = "white"; } // Pink para Zona 1
+        else if(s.numZone === "Zona 2"){ div.style.backgroundColor = "#00ff99"; div.style.color = "black"; } // Verde para Zona 2
+        else { div.style.backgroundColor = "#111"; div.style.color = "white"; } // Preto neutro para outros (ex: Zona Zero)
+        div.innerText = s.num;
+        hist.appendChild(div);
+    });
+
+    // Histórico de terminais (últimos 49 spins em 7x7 grid)
+    const termHist = document.getElementById("terminalHistory"); termHist.innerHTML = "";
+    spins.slice(-49).reverse().forEach(s => {
+        const div = document.createElement("div");
+        div.classList.add("number");
+        let t = getTerminal(s.num);
+        if(t === 1){ div.style.backgroundColor = "#ffff00"; div.style.color = "black"; } // Amarelo para 1,4,7
+        else if(t === 2){ div.style.backgroundColor = "#ff2da3"; div.style.color = "white"; } // Pink para 2,5,8
+        else if(t === 3){ div.style.backgroundColor = "#00ff99"; div.style.color = "black"; } // Verde para 3,6,9
+        else{ div.style.backgroundColor = "#111"; div.style.color = "white"; }
+        div.innerText = s.num;
+        termHist.appendChild(div);
+    });
+
+    // Previsão de próximos terminais
+    let termResult = analyzeTerminalPatterns();
+    const nextTermDiv = document.getElementById("nextTerminalPrediction");
+    const termProbDiv = document.getElementById("terminalProbability");
+    if(termResult){
+        nextTermDiv.innerHTML = "Próximos Terminais Prováveis: " + termResult.group;
+        nextTermDiv.style.color = termResult.group === "1, 4, 7" ? "#ffff00" : termResult.group === "2, 5, 8" ? "#ff2da3" : termResult.group === "3, 6, 9" ? "#00ff99" : "#fff";
+        termProbDiv.innerHTML = "Probabilidade: " + termResult.probability + "%";
+    } else {
+        nextTermDiv.innerHTML = "Próximos Terminais Prováveis: Indefinido";
+        nextTermDiv.style.color = "#fff";
+        termProbDiv.innerHTML = "";
+    }
+}
+
+update();
+</script>
+</body>
+</html>
